@@ -1,6 +1,6 @@
 {
-  "name": "Journal TRT",
-  "short_name": "Journal TRT",
+  "name": "GearRun",
+  "short_name": "GearRun",
   "description": "Journal de bord personnel du traitement par testostérone",
   "start_url": "./",
   "scope": "./",

@@ -1,4 +1,4 @@
-/* Journal TRT — journal de bord personnel du traitement par testostérone.
+/* GearRun — journal de bord personnel du traitement par testostérone.
  * 100 % local : toutes les données restent sur l'appareil (localStorage),
  * chiffrées en AES-GCM si un code PIN est défini. Aucun serveur, aucun traçage. */
 'use strict';
@@ -66,6 +66,7 @@ const PRESET_COMPOUNDS = [
 ];
 // half/abs en heures. abs = demi-vie d'absorption approximative (oral ≈ 1 h, injection SC ≈ 6 h).
 const PRESET_ANCILLARIES = [
+  { name: 'GH (somatropine)', cat: 'Hormone de croissance', unit: 'UI', half: 3, abs: 2, dose: 2, quick: [2, 4], gh: true },
   { name: 'Anastrozole', cat: 'Inhibiteur de l\'aromatase', unit: 'mg', half: 46, abs: 1, dose: 0.5 },
   { name: 'Létrozole', cat: 'Inhibiteur de l\'aromatase', unit: 'mg', half: 48, abs: 1, dose: 2.5 },
   { name: 'Exémestane', cat: 'Inhibiteur de l\'aromatase', unit: 'mg', half: 24, abs: 1, dose: 12.5 },
@@ -90,6 +91,8 @@ const LAB_FIELDS = [
   { k: 'lh', label: 'LH', unit: 'UI/L' },
   { k: 'fsh', label: 'FSH', unit: 'UI/L' },
   { k: 'prl', label: 'Prolactine', unit: 'ng/mL' },
+  { k: 'igf1', label: 'IGF-1', unit: 'ng/mL' },
+  { k: 'glu', label: 'Glycémie à jeun', unit: 'g/L' },
 ];
 const FEEL_FIELDS = [['energy', 'Énergie'], ['libido', 'Libido'], ['mood', 'Humeur'], ['sleep', 'Sommeil']];
 const SIDE_EFFECTS = ['Acné', 'Rétention d\'eau', 'Sensibilité mamelons', 'Irritabilité', 'Douleur au site', 'Maux de tête', 'Sueurs nocturnes', 'Fatigue', 'Chute de cheveux', 'Tension élevée'];
@@ -97,7 +100,7 @@ const SIDE_EFFECTS = ['Acné', 'Rétention d\'eau', 'Sensibilité mamelons', 'Ir
 /* ============================================================
  * 3. Stockage local (+ chiffrement optionnel par code PIN)
  * ============================================================ */
-const KEY = 'trt-journal';
+const KEY = 'gearrun';
 let DB = null;        // données en clair (mémoire)
 let CRYPTO = null;    // { key, salt } si PIN actif
 
@@ -532,7 +535,7 @@ const auxDosesOf = id => DB.auxDoses.filter(d => d.auxId === id).map(d => ({ t: 
 const AUX_COLORS = ['var(--series-3)', 'var(--series-7)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-8)', 'var(--series-2)', 'var(--series-1)'];
 const auxColor = a => AUX_COLORS[Math.max(0, DB.ancillaries.indexOf(a)) % AUX_COLORS.length];
 VIEWS.aux = () => {
-  let h = `<p class="muted small" style="margin:4px 4px 0">Médicaments associés prescrits (inhibiteur d'aromatase, hCG…). Chaque fiche montre la demi-vie et la quantité estimée encore présente.</p>`;
+  let h = `<p class="muted small" style="margin:4px 4px 0">Médicaments associés prescrits (GH, inhibiteur d'aromatase, hCG…). Chaque fiche montre la demi-vie et la quantité estimée encore présente.</p>`;
   if (!DB.ancillaries.length) {
     h += `<div class="card empty">Aucun auxiliaire.<br><button class="btn primary" data-act="aux-new">Ajouter un auxiliaire</button></div>`;
   }
@@ -548,7 +551,7 @@ VIEWS.aux = () => {
       </div>
       ${a.schedule ? `<p class="small muted" style="margin:10px 0 0">Posologie : ${esc(a.schedule)}</p>` : ''}
       <div class="aux-chart" data-id="${a.id}" style="margin-top:12px"></div>
-      <div class="row between small muted" style="margin-top:8px"><span>${last ? 'Dernière prise : ' + fDateTime(last.t) : 'Aucune prise notée'}</span></div>
+      <div class="row between small muted" style="margin-top:8px"><span>${last ? 'Dernière prise : ' + fDateTime(last.t) : 'Aucune prise notée'}</span><span>7 j : <b style="color:var(--text-primary)">${num(ds.filter(d => d.t > now - 7 * DAY && d.t <= now).reduce((s, d) => s + d.dose, 0), 2)}</b> ${esc(a.unit)}</span></div>
       <button class="btn primary block" style="margin-top:10px" data-act="aux-dose" data-id="${a.id}">Noter une prise${a.dose ? ` (${num(a.dose, 2)} ${esc(a.unit)})` : ''}</button></div>`;
   }
   if (DB.ancillaries.length) h += `<button class="btn block" data-act="aux-new">+ Ajouter un auxiliaire</button>`;
@@ -591,7 +594,7 @@ VIEWS.settings = () => {
     <input type="file" id="restore-file" accept="application/json,.json" hidden>
     <p class="small muted" style="margin:10px 0 0">Les données ne quittent jamais ton téléphone. Fais une sauvegarde régulièrement (ex. dans tes fichiers ou iCloud/Drive), surtout avant de changer de téléphone ou de vider le navigateur.</p></div>
   <div class="card"><h2>Zone sensible</h2><button class="btn danger block" data-act="wipe">Effacer toutes les données</button></div>
-  <p class="small muted" style="text-align:center">Journal TRT · données locales · ${DB.injections.length} injections, ${DB.auxDoses.length} prises, ${DB.feelings.length} ressentis, ${DB.labs.length} bilans</p>`;
+  <p class="small muted" style="text-align:center">GearRun · données locales · ${DB.injections.length} injections, ${DB.auxDoses.length} prises, ${DB.feelings.length} ressentis, ${DB.labs.length} bilans</p>`;
 };
 AFTER.settings = v => {
   $('#abs-half', v).onchange = e => { const x = parseFloat(e.target.value); if (x > 0) { DB.settings.absHalfDays = x; save(); toast('Enregistré'); } };
@@ -624,6 +627,7 @@ function openMenu() {
   openSheet(`<h2>Ajouter</h2><div class="menu-grid">
     <button data-act="inj"><span class="e">💉</span><b>Injection</b><small>Dose, site, volume</small></button>
     <button data-act="aux-dose-pick"><span class="e">💊</span><b>Auxiliaire</b><small>Prise d'un médicament</small></button>
+    <button data-act="gh"><span class="e">🧬</span><b>GH</b><small>Somatropine, en UI</small></button>
     <button data-act="feel"><span class="e">📝</span><b>Ressenti</b><small>Énergie, libido, poids, TA…</small></button>
     <button data-act="lab"><span class="e">🩸</span><b>Bilan sanguin</b><small>Résultats d'analyse</small></button></div>`);
 }
@@ -727,13 +731,14 @@ function auxDefForm(existing) {
     <label class="field"><span>Nom</span><input name="name" value="${esc(a.name || '')}" required></label>
     <label class="field"><span>Catégorie</span><input name="cat" value="${esc(a.cat || '')}" list="cats"><datalist id="cats">${[...new Set(PRESET_ANCILLARIES.map(p => p.cat))].map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
     <div class="grid2"><label class="field"><span>Demi-vie (heures)</span><input type="number" step="0.1" min="0.1" name="half" value="${a.half ?? ''}" inputmode="decimal" required></label>
-    <label class="field"><span>Unité</span><select name="unit">${['mg', 'µg', 'UI', 'mL'].map(u => `<option ${a.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
+    <label class="field"><span>Unité</span><select name="unit">${['mg', 'µg', 'UI', 'mL'].map(u => `<option value="${u}" ${a.unit === u ? 'selected' : ''}>${u === 'UI' ? 'UI (unités / IU)' : u}</option>`).join('')}</select></label></div>
     <div class="grid2"><label class="field"><span>Dose habituelle</span><input type="number" step="any" min="0" name="dose" value="${a.dose ?? ''}" inputmode="decimal"></label>
     <label class="field"><span>t½ absorption (h)</span><input type="number" step="0.1" min="0.1" name="abs" value="${a.abs ?? 1}" inputmode="decimal"></label></div>
     <label class="field"><span>Posologie prescrite</span><input name="schedule" value="${esc(a.schedule || '')}" placeholder="ex. 0,25 mg lundi et jeudi"></label>
     <div class="btn-row">${existing ? '<button class="btn danger" data-del>Supprimer</button>' : ''}<button class="btn primary" data-save>Enregistrer</button></div>`, root => {
+    let quick = a.quick || null, isGH = !!a.gh;
     $$('#presets .chip', root).forEach(b => b.onclick = () => {
-      const p = PRESET_ANCILLARIES[+b.dataset.k];
+      const p = PRESET_ANCILLARIES[+b.dataset.k]; quick = p.quick || null; isGH = !!p.gh;
       for (const k of ['name', 'cat', 'half', 'dose', 'abs']) root.querySelector(`[name=${k}]`).value = p[k];
       root.querySelector('[name=unit]').value = p.unit;
       $$('#presets .chip', root).forEach(x => x.classList.toggle('on', x === b));
@@ -741,7 +746,7 @@ function auxDefForm(existing) {
     root.querySelector('[data-save]').onclick = () => {
       const name = val(root, 'name'), half = numVal(root, 'half');
       if (!name || !(half > 0)) return toast('Nom et demi-vie requis');
-      upsert('ancillaries', { id: a.id || uid(), name, cat: val(root, 'cat'), half, unit: val(root, 'unit'), dose: numVal(root, 'dose'), abs: numVal(root, 'abs') || 1, schedule: val(root, 'schedule') });
+      upsert('ancillaries', { id: a.id || uid(), quick, gh: isGH, name, cat: val(root, 'cat'), half, unit: val(root, 'unit'), dose: numVal(root, 'dose'), abs: numVal(root, 'abs') || 1, schedule: val(root, 'schedule') });
       closeSheet(); toast('Enregistré'); render();
     };
     const del = root.querySelector('[data-del]');
@@ -757,13 +762,22 @@ function auxDoseForm(auxId, existing) {
   if (!DB.ancillaries.length) return auxDefForm();
   const aid = d.auxId || auxId || DB.ancillaries[0].id;
   const a0 = DB.ancillaries.find(x => x.id === aid);
-  openSheet(`<h2>${existing ? 'Modifier la prise' : 'Prise d\'auxiliaire'}</h2>
+  openSheet(`<h2>${existing ? 'Modifier la prise' : a0.gh ? 'Prise de GH' : 'Prise d\'auxiliaire'}</h2>
     <label class="field"><span>Médicament</span><select name="auxId">${DB.ancillaries.map(a => `<option value="${a.id}" ${a.id === aid ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
     <label class="field"><span>Date et heure</span><input type="datetime-local" name="date" value="${toInput(d.date ? new Date(d.date) : new Date())}"></label>
     <label class="field"><span>Dose (<span id="u">${esc(a0.unit)}</span>)</span><input type="number" step="any" min="0" name="dose" value="${d.dose ?? a0.dose ?? ''}" inputmode="decimal"></label>
+    <div class="chips" id="quick" style="margin-top:-4px"></div>
     <label class="field"><span>Notes</span><input name="notes" value="${esc(d.notes || '')}"></label>
     <div class="btn-row">${existing ? '<button class="btn danger" data-del>Supprimer</button>' : ''}<button class="btn primary" data-save>Enregistrer</button></div>`, root => {
-    root.querySelector('[name=auxId]').onchange = e => { const a = DB.ancillaries.find(x => x.id === e.target.value); $('#u', root).textContent = a.unit; if (a.dose != null) root.querySelector('[name=dose]').value = a.dose; };
+    const doseIn = root.querySelector('[name=dose]');
+    const drawQuick = a => {
+      const q = $('#quick', root);
+      q.innerHTML = (a.quick || []).map(v => `<button type="button" class="chip ${+doseIn.value === v ? 'on' : ''}" data-q="${v}">${num(v, 2)} ${esc(a.unit)}</button>`).join('');
+      $$('.chip', q).forEach(b => b.onclick = () => { doseIn.value = b.dataset.q; $$('.chip', q).forEach(x => x.classList.toggle('on', x === b)); });
+    };
+    doseIn.addEventListener('input', () => $$('#quick .chip', root).forEach(x => x.classList.toggle('on', +x.dataset.q === +doseIn.value)));
+    drawQuick(a0);
+    root.querySelector('[name=auxId]').onchange = e => { const a = DB.ancillaries.find(x => x.id === e.target.value); $('#u', root).textContent = a.unit; if (a.dose != null) doseIn.value = a.dose; drawQuick(a); };
     root.querySelector('[data-save]').onclick = () => {
       const dose = numVal(root, 'dose'); if (!(dose > 0)) return toast('Indique la dose');
       upsert('auxDoses', { id: d.id || uid(), auxId: val(root, 'auxId'), date: val(root, 'date') || toInput(new Date()), dose, notes: val(root, 'notes') });
@@ -865,21 +879,21 @@ function csvExport() {
   for (const f of DB.feelings) rows.push([f.date.replace('T', ' '), 'Ressenti', '', '', '', [...FEEL_FIELDS.filter(([k]) => f[k]).map(([k, l]) => `${l} ${f[k]}/5`), f.weight && `Poids ${f.weight} kg`, f.sys && `TA ${f.sys}/${f.dia}`, f.hr && `Pouls ${f.hr}`, ...(f.effects || [])].filter(Boolean).join(' / '), f.notes]);
   for (const l of DB.labs) rows.push([l.date.replace('T', ' '), 'Bilan', l.timing, '', '', LAB_FIELDS.filter(f => l[f.k]).map(f => `${f.label}: ${l[f.k]} ${f.unit}`).join(' / '), l.notes]);
   rows.splice(1, rows.length, ...rows.slice(1).sort((a, b) => a[0] < b[0] ? 1 : -1));
-  download(`journal-trt-${toDateInput(new Date())}.csv`, '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+  download(`gearrun-journal-${toDateInput(new Date())}.csv`, '\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
 function icsExport() {
   if (!protocolReady()) return toast('Configure d\'abord ton protocole');
   const c = getCompound(P().compoundId);
   const stamp = d => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const evs = plannedBetween(new Date(), new Date(Date.now() + 12 * 7 * DAY)).map(p => [
-    'BEGIN:VEVENT', `UID:${p.t}-trt@journal`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(p.t)}`, `DTEND:${stamp(p.t + 15 * 60000)}`,
+    'BEGIN:VEVENT', `UID:${p.t}-inj@gearrun`, `DTSTAMP:${stamp(Date.now())}`, `DTSTART:${stamp(p.t)}`, `DTEND:${stamp(p.t + 15 * 60000)}`,
     `SUMMARY:💉 Injection ${num(p.dose, 1)} mg`, `DESCRIPTION:${c.name} – ${num(p.dose / c.conc, 2)} mL`,
     'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:Injection', 'END:VALARM', 'END:VEVENT'].join('\r\n'));
-  download('injections-trt.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Journal TRT//FR', 'CALSCALE:GREGORIAN', ...evs, 'END:VCALENDAR'].join('\r\n'), 'text/calendar');
+  download('gearrun-injections.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GearRun//FR', 'CALSCALE:GREGORIAN', ...evs, 'END:VCALENDAR'].join('\r\n'), 'text/calendar');
   toast(`${evs.length} injections exportées (12 semaines)`);
 }
 function backup() {
-  download(`sauvegarde-trt-${toDateInput(new Date())}.json`, JSON.stringify({ app: 'journal-trt', exported: new Date().toISOString(), data: DB }, null, 1), 'application/json');
+  download(`gearrun-sauvegarde-${toDateInput(new Date())}.json`, JSON.stringify({ app: 'gearrun', exported: new Date().toISOString(), data: DB }, null, 1), 'application/json');
 }
 async function restoreBackup(e) {
   const file = e.target.files[0]; if (!file) return;
@@ -989,6 +1003,11 @@ const ACTIONS = {
   feel: () => feelForm(), lab: () => labForm(),
   'aux-new': () => auxDefForm(), 'aux-edit': el => auxDefForm(DB.ancillaries.find(a => a.id === el.dataset.id)),
   'aux-dose': el => auxDoseForm(el.dataset.id), 'aux-dose-pick': () => auxDoseForm(),
+  gh: () => {
+    let a = DB.ancillaries.find(x => x.gh);
+    if (!a) { const p = PRESET_ANCILLARIES.find(x => x.gh); a = { id: uid(), ...structuredClone(p), schedule: '' }; DB.ancillaries.unshift(a); save(); }
+    auxDoseForm(a.id);
+  },
   compound: el => compoundForm(DB.compounds.find(c => c.id === el.dataset.id)), 'compound-new': () => compoundForm(),
   day: el => dayDetail(el.dataset.d),
   'pin-set': setPin, 'pin-off': removePin,

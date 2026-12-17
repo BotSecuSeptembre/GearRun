@@ -1,6 +1,6 @@
-# Journal TRT
+# GearRun
 
-Journal de bord personnel pour un traitement par testostérone prescrit : injections, auxiliaires, ressentis, bilans sanguins et courbe estimée.
+Journal de bord personnel pour un traitement par testostérone prescrit : injections, auxiliaires, GH (en UI), ressentis, bilans sanguins et courbe estimée.
 
 - **100 % local** : les données restent dans le navigateur du téléphone (rien n'est envoyé nulle part).
 - **Code PIN** optionnel : les données sont alors chiffrées (AES-256-GCM, clé dérivée du code par PBKDF2).
