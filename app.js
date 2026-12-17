@@ -107,10 +107,12 @@ let CRYPTO = null;    // { key, salt } si PIN actif
 function freshDB() {
   return {
     v: 1,
-    settings: { theme: 'dark', absHalfDays: 0.4, autoLockMin: 1 },
+    settings: { theme: 'dark', absHalfDays: 0.4, autoLockMin: 1, palette: 'violet' },
+    goals: { sessions: 3, weight: null },
     protocol: { compoundId: 'enanthate', weeklyDose: null, mode: 'weekdays', days: [1, 4], every: 3.5, start: toDateInput(new Date()), time: '08:00', route: 'IM' },
     compounds: structuredClone(PRESET_COMPOUNDS),
     injections: [], ancillaries: [], auxDoses: [], feelings: [], labs: [],
+    customEx: [], programs: [], workouts: [], active: null, weighins: [], checkins: [], measures: [],
   };
 }
 
@@ -148,7 +150,9 @@ function migrate(d) {
   const f = freshDB();
   d.settings = { ...f.settings, ...(d.settings || {}) };
   d.protocol = { ...f.protocol, ...(d.protocol || {}) };
-  for (const k of ['compounds', 'injections', 'ancillaries', 'auxDoses', 'feelings', 'labs']) if (!Array.isArray(d[k])) d[k] = f[k];
+  d.goals = { ...f.goals, ...(d.goals || {}) };
+  if (d.active === undefined) d.active = null;
+  for (const k of ['compounds', 'injections', 'ancillaries', 'auxDoses', 'feelings', 'labs', 'customEx', 'programs', 'workouts', 'weighins', 'checkins', 'measures']) if (!Array.isArray(d[k])) d[k] = f[k];
   if (!d.compounds.length) d.compounds = f.compounds;
   return d;
 }
@@ -236,78 +240,155 @@ function steadyState(p = P()) {
 /* ============================================================
  * 6. Graphique SVG (ligne + aire, réticule tactile, sans dépendance)
  * ============================================================ */
-function niceMax(v) {
+function niceStep(v) {
   if (!(v > 0)) return 1;
   const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
 }
-/** opts: { series:[{name,color,fill?,pts:[[t,v]],dash?}], xMin, xMax, unit, height, markers:[{t,label}], now } */
+// Axe Y : 0 → max (par défaut) ou bornes ajustées aux données (opts.auto)
+function yScale(values, auto) {
+  const vals = values.filter(v => isFinite(v));
+  const mx = Math.max(...vals, 0);
+  if (auto && vals.length) {
+    const mn = Math.min(...vals);
+    const padv = Math.max((mx - mn) * 0.15, Math.abs(mx) * 0.01, 0.2);
+    const step = niceStep((mx - mn + 2 * padv) / 4);
+    let lo = Math.floor((mn - padv) / step) * step;
+    if (mn >= 0 && lo < 0) lo = 0;
+    const hi = Math.max(lo + step, Math.ceil((mx + padv) / step) * step);
+    return { lo, hi, step };
+  }
+  const step = niceStep((mx || 1) * 1.08 / 4);
+  return { lo: 0, hi: Math.max(step, Math.ceil(mx * 1.08 / step) * step), step };
+}
+const tickDec = step => step < 1 ? (step * 10 % 1 ? 2 : 1) : step % 1 ? 1 : 0;
+// Graduations temporelles lisibles (jours, semaines ou mois selon l'étendue)
+function timeTicks(xMin, xMax, maxTicks) {
+  const spanD = (xMax - xMin) / DAY, out = [];
+  const dayOpts = [1, 2, 7, 14];
+  const stepD = dayOpts.find(s => spanD / s <= maxTicks);
+  if (stepD) {
+    let tx = stepD >= 7 ? startOfWeek(xMin) : startOfDay(xMin);
+    for (; tx.getTime() <= xMax; tx = addDays(tx, stepD)) if (tx.getTime() >= xMin) out.push(tx.getTime());
+    return { ticks: out, fmt: t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: stepD >= 7 ? 'short' : undefined }) };
+  }
+  const stepM = [1, 2, 3, 6, 12, 24].find(m => spanD / (30.4 * m) <= maxTicks) || 24;
+  let d = new Date(xMin); d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  while (d.getMonth() % stepM) d = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  for (; d.getTime() <= xMax; d = new Date(d.getFullYear(), d.getMonth() + stepM, 1)) out.push(d.getTime());
+  return { ticks: out, fmt: t => new Date(t).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }) };
+}
+function positionTip(tip, svgEl, xPx, W) {
+  const r = svgEl.getBoundingClientRect();
+  tip.hidden = false;
+  const left = xPx / W * r.width, tw = tip.offsetWidth;
+  tip.style.left = Math.min(r.width - tw, Math.max(0, left - tw / 2)) + 'px';
+  tip.style.top = '-6px';
+}
+
+/** Courbe(s). opts: { series:[{name,color,fill?,pts:[[t,v]],dash?,dots?}], xMin, xMax, unit, height,
+ *  markers:[{t,color}], now, auto (axe Y ajusté), fmtTip(t) } */
 function drawChart(host, opts) {
   const W = Math.max(280, host.clientWidth || 340), H = opts.height || 220;
-  const L = 40, R = 10, T = 20, B = 26;
+  const L = 42, R = 12, T = 20, B = 26;
   const iw = W - L - R, ih = H - T - B;
-  const all = opts.series.flatMap(s => s.pts.map(p => p[1]));
-  const yMax = niceMax(Math.max(...all, 0) * 1.08);
+  if (!(opts.xMax > opts.xMin)) { opts.xMin -= 3 * DAY; opts.xMax += 3 * DAY; }
+  const { lo, hi, step } = yScale(opts.series.flatMap(s => s.pts.map(p => p[1])), opts.auto);
   const x = t => L + (t - opts.xMin) / (opts.xMax - opts.xMin) * iw;
-  const y = v => T + ih - v / yMax * ih;
-  const ticksY = [0, .25, .5, .75, 1].map(f => f * yMax);
-  const spanD = (opts.xMax - opts.xMin) / DAY;
-  const stepD = spanD <= 10 ? 1 : spanD <= 21 ? 2 : spanD <= 45 ? 7 : spanD <= 120 ? 14 : 30;
-  const ticksX = [];
-  let tx = startOfDay(opts.xMin);
-  if (stepD === 7 || stepD === 14) tx = startOfWeek(opts.xMin);
-  for (; tx.getTime() <= opts.xMax; tx = addDays(tx, stepD)) if (tx.getTime() >= opts.xMin) ticksX.push(tx.getTime());
+  const y = v => T + ih - (v - lo) / (hi - lo) * ih;
+  const dec = tickDec(step);
+  const tt = timeTicks(opts.xMin, opts.xMax, Math.max(3, Math.floor(iw / 62)));
 
   const path = pts => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
-  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opts.aria || 'Graphique')}">`;
-  svg += `<g class="axis">`;
-  for (const v of ticksY) svg += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${num(v, yMax < 5 ? 2 : 0)}</text>`;
-  for (const t of ticksX) svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: stepD >= 7 ? 'short' : undefined })}</text>`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opts.aria || 'Graphique')}"><g class="axis">`;
+  for (let v = lo; v <= hi + step / 1000; v += step) svg += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${num(v, dec)}</text>`;
+  for (const t of tt.ticks) svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${tt.fmt(t)}</text>`;
   svg += `<text x="${L - 6}" y="9" text-anchor="end" style="font-size:9.5px">${esc(opts.unit || '')}</text></g>`;
   for (const s of opts.series) {
-    if (s.pts.length < 2) continue;
-    if (s.fill) svg += `<path d="${path(s.pts)}L${x(s.pts.at(-1)[0])},${y(0)}L${x(s.pts[0][0])},${y(0)}Z" fill="${s.fill}"/>`;
-    svg += `<path d="${path(s.pts)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+    if (s.pts.length >= 2) {
+      if (s.fill) svg += `<path d="${path(s.pts)}L${x(s.pts.at(-1)[0])},${y(lo)}L${x(s.pts[0][0])},${y(lo)}Z" fill="${s.fill}"/>`;
+      svg += `<path d="${path(s.pts)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="5 4"' : ''}/>`;
+    }
+    if (s.dots || s.pts.length === 1) for (const p of s.pts) svg += `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="4" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`;
   }
   for (const m of opts.markers || []) {
     if (m.t < opts.xMin || m.t > opts.xMax) continue;
-    svg += `<path d="M${x(m.t)},${y(0)} l-4,7 h8z" fill="${m.color || 'var(--series-2)'}" stroke="var(--surface-1)" stroke-width="1"/>`;
+    svg += `<path d="M${x(m.t)},${y(lo)} l-4,7 h8z" fill="${m.color || 'var(--series-2)'}" stroke="var(--surface-1)" stroke-width="1"/>`;
   }
   if (opts.now && opts.now > opts.xMin && opts.now < opts.xMax) svg += `<line class="now-line" x1="${x(opts.now)}" x2="${x(opts.now)}" y1="${T}" y2="${T + ih}"/>`;
-  svg += `<g class="hover" visibility="hidden"><line class="cross" y1="${T}" y2="${T + ih}"/>${opts.series.map(s => `<circle r="4.5" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')}</g>`;
+  svg += `<g class="hover" visibility="hidden"><line class="cross" y1="${T}" y2="${T + ih}"/>${opts.series.map(s => `<circle r="5" fill="${s.color}" stroke="var(--surface-1)" stroke-width="2"/>`).join('')}</g>`;
   svg += `<rect x="${L}" y="0" width="${iw}" height="${H}" fill="transparent" class="hit"/></svg>`;
   host.classList.add('chart');
   host.innerHTML = svg + `<div class="tooltip" hidden></div>`;
 
-  const hover = $('.hover', host), tip = $('.tooltip', host), hit = $('.hit', host);
-  const svgEl = $('svg', host);
+  const hover = $('.hover', host), tip = $('.tooltip', host), hit = $('.hit', host), svgEl = $('svg', host);
+  const span = opts.xMax - opts.xMin;
   const show = ev => {
     const r = svgEl.getBoundingClientRect();
     const px = (ev.clientX - r.left) * (W / r.width);
-    const t = opts.xMin + Math.min(1, Math.max(0, (px - L) / iw)) * (opts.xMax - opts.xMin);
-    let rows = '', any = false;
+    let t = opts.xMin + Math.min(1, Math.max(0, (px - L) / iw)) * span;
+    let rows = '', any = false, snap = null;
     opts.series.forEach((s, i) => {
       const c = hover.querySelectorAll('circle')[i];
       const p = nearest(s.pts, t);
-      if (!p || Math.abs(p[0] - t) > (opts.xMax - opts.xMin) / 50) { c.setAttribute('visibility', 'hidden'); return; }
+      const tol = s.dots ? span / 8 : span / 50;
+      if (!p || Math.abs(p[0] - t) > tol) { c.setAttribute('visibility', 'hidden'); return; }
       any = true; c.setAttribute('visibility', 'visible');
+      if (s.dots && snap == null) snap = p[0];
       c.setAttribute('cx', x(p[0])); c.setAttribute('cy', y(p[1]));
-      rows += `<div><span class="dot" style="background:${s.color};width:8px;height:8px"></span> ${esc(s.name)} : <b>${num(p[1], p[1] < 10 ? 2 : 1)}</b> ${esc(opts.unit || '')}</div>`;
+      rows += `<div><span class="dot" style="background:${s.color};width:8px;height:8px"></span> ${esc(s.name)} : <b>${num(p[1], Math.abs(p[1]) < 10 ? 2 : 1)}</b> ${esc(opts.unit || '')}</div>`;
     });
     if (!any) return hide();
+    if (snap != null) t = snap;
     $('line', hover).setAttribute('x1', x(t)); $('line', hover).setAttribute('x2', x(t));
     hover.setAttribute('visibility', 'visible');
-    tip.innerHTML = `<div class="muted">${fDateTime(t)}</div>${rows}`;
-    tip.hidden = false;
-    const left = x(t) / W * r.width;
-    const tw = tip.offsetWidth;
-    tip.style.left = Math.min(r.width - tw, Math.max(0, left - tw / 2)) + 'px';
-    tip.style.top = '-6px';
+    tip.innerHTML = `<div class="muted">${opts.fmtTip ? opts.fmtTip(t) : fDateTime(t)}</div>${rows}`;
+    positionTip(tip, svgEl, x(t), W);
   };
   const hide = () => { hover.setAttribute('visibility', 'hidden'); tip.hidden = true; };
   hit.addEventListener('pointermove', show);
   hit.addEventListener('pointerdown', show);
   hit.addEventListener('pointerleave', hide);
+}
+
+/** Barres (empilées si plusieurs clés). opts: { buckets:[{label,tip}], keys:[{name,color}], data:[[v,…]], unit, height, dec } */
+function drawBars(host, opts) {
+  const W = Math.max(280, host.clientWidth || 340), H = opts.height || 220;
+  const L = 42, R = 12, T = 20, B = 26;
+  const iw = W - L - R, ih = H - T - B, n = opts.buckets.length || 1;
+  const totals = opts.data.map(r => r.reduce((s, v) => s + (v || 0), 0));
+  const { lo, hi, step } = yScale(totals, false);
+  const y = v => T + ih - (v - lo) / (hi - lo) * ih;
+  const slot = iw / n, bw = Math.max(3, Math.min(34, slot * 0.66));
+  const every = Math.ceil(n / Math.max(3, Math.floor(iw / 58)));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opts.aria || 'Histogramme')}"><g class="axis">`;
+  for (let v = lo; v <= hi + step / 1000; v += step) svg += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${num(v, tickDec(step))}</text>`;
+  opts.buckets.forEach((b, i) => { if ((n - 1 - i) % every === 0) svg += `<text x="${L + slot * (i + .5)}" y="${H - 8}" text-anchor="middle">${esc(b.label)}</text>`; });
+  svg += `<text x="${L - 6}" y="9" text-anchor="end" style="font-size:9.5px">${esc(opts.unit || '')}</text></g>`;
+  opts.data.forEach((row, i) => {
+    let acc = 0;
+    const cx = L + slot * (i + .5) - bw / 2;
+    const segs = row.map((v, k) => [v, k]).filter(([v]) => v > 0);
+    segs.forEach(([v, k], j) => {
+      const y1 = y(acc + v), y0 = y(acc); acc += v;
+      const h = Math.max(1, y0 - y1 - (j > 0 ? 2 : 0));
+      const top = j === segs.length - 1;
+      svg += `<rect x="${cx.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${top ? Math.min(4, bw / 2) : 0}" fill="${opts.keys[k].color}"/>`;
+    });
+  });
+  opts.buckets.forEach((b, i) => { svg += `<rect class="hitbar" data-i="${i}" x="${L + slot * i}" y="0" width="${slot}" height="${H}" fill="transparent"/>`; });
+  svg += '</svg>';
+  host.classList.add('chart');
+  host.innerHTML = svg + `<div class="tooltip" hidden></div>`;
+  const tip = $('.tooltip', host), svgEl = $('svg', host);
+  const show = i => {
+    const row = opts.data[i], b = opts.buckets[i];
+    const lines = opts.keys.map((k, j) => row[j] ? `<div><span class="dot" style="background:${k.color};width:8px;height:8px"></span> ${esc(k.name)} : <b>${num(row[j], opts.dec ?? 1)}</b></div>` : '').join('');
+    tip.innerHTML = `<div class="muted">${esc(b.tip || b.label)}</div>${opts.keys.length > 1 ? `<div>Total : <b>${num(totals[i], opts.dec ?? 1)}</b> ${esc(opts.unit || '')}</div>` : ''}${lines || '<div>Aucune donnée</div>'}`;
+    positionTip(tip, svgEl, L + slot * (i + .5), W);
+  };
+  $$('.hitbar', host).forEach(r => { r.addEventListener('pointerdown', () => show(+r.dataset.i)); r.addEventListener('pointermove', () => show(+r.dataset.i)); });
+  svgEl.addEventListener('pointerleave', () => (tip.hidden = true));
 }
 function nearest(pts, t) {
   let lo = 0, hi = pts.length - 1;
@@ -325,8 +406,8 @@ function sample(from, to, fn, n = 400) {
  * 7. Navigation & vues
  * ============================================================ */
 let TAB = 'home';
-const UI = { curveRange: 30, curveMode: 'journal', journalFilter: 'all' };
-const TITLES = { home: 'Accueil', curve: 'Courbe', journal: 'Journal', aux: 'Auxiliaires', settings: 'Réglages' };
+const UI = { curveRange: 30, curveMode: 'journal', journalFilter: 'all', trtSeg: 'curve' };
+const TITLES = { home: 'Accueil', train: 'Séance', trt: 'Traitement', track: 'Suivi', settings: 'Profil' };
 
 function go(tab) {
   TAB = tab;
@@ -336,6 +417,7 @@ function go(tab) {
   window.scrollTo(0, 0);
 }
 function render() {
+  document.body.classList.toggle('in-workout', TAB === 'train' && !!(DB?.active && UI.workoutOpen));
   const v = $('#view');
   v.innerHTML = VIEWS[TAB]();
   (AFTER[TAB] || (() => {}))(v);
@@ -343,6 +425,16 @@ function render() {
 
 const VIEWS = {};
 const AFTER = {};
+
+/* ---------- Traitement : Courbe · Auxiliaires · Journal ---------- */
+VIEWS.trt = () => {
+  const segs = [['curve', 'Courbe'], ['aux', 'Auxiliaires'], ['journal', 'Journal']];
+  return `<div class="seg" id="trt-seg" style="margin-bottom:4px">${segs.map(([k, l]) => `<button data-s="${k}" class="${UI.trtSeg === k ? 'on' : ''}">${l}</button>`).join('')}</div>` + VIEWS[UI.trtSeg]();
+};
+AFTER.trt = v => {
+  $$('#trt-seg button', v).forEach(b => b.onclick = () => { UI.trtSeg = b.dataset.s; render(); window.scrollTo(0, 0); });
+  (AFTER[UI.trtSeg] || (() => {}))(v);
+};
 
 /* ---------- Accueil ---------- */
 VIEWS.home = () => {
@@ -364,7 +456,7 @@ VIEWS.home = () => {
     <div id="mini-chart" style="margin-top:14px"></div>
     <div class="row between small muted" style="margin-top:6px">
       <span>${last ? 'Dernière injection : ' + fDateTime(last.t) : 'Aucune injection notée'}</span>
-      <a href="#" data-go="curve" style="color:var(--accent)">Détails →</a>
+      <a href="#" data-go="trt:curve" style="color:var(--accent)">Détails →</a>
     </div></div>`;
 
   if (protocolReady()) {
@@ -401,13 +493,14 @@ VIEWS.home = () => {
   if (auxActive.length) {
     h += `<div class="card"><h2>Auxiliaires actifs</h2><ul class="list">${auxActive.map(a => {
       const ds = auxDosesOf(a.id); const v = auxAt(now, a, ds);
-      return `<li class="item" data-go="aux"><span class="dot" style="background:${auxColor(a)};margin-top:6px"></span><div class="grow"><div class="title">${esc(a.name)}</div><div class="sub">t½ ${fHalf(a.half)}</div></div><div class="right"><b class="num" style="color:var(--text-primary)">${num(v, v < 10 ? 2 : 0)}</b> ${esc(a.unit)}<br>estimé</div></li>`;
+      return `<li class="item" data-go="trt:aux"><span class="dot" style="background:${auxColor(a)};margin-top:6px"></span><div class="grow"><div class="title">${esc(a.name)}</div><div class="sub">t½ ${fHalf(a.half)}</div></div><div class="right"><b class="num" style="color:var(--text-primary)">${num(v, v < 10 ? 2 : 0)}</b> ${esc(a.unit)}<br>estimé</div></li>`;
     }).join('')}</ul></div>`;
   }
 
   const lastFeel = [...DB.feelings].sort((a, b) => new Date(b.date) - new Date(a.date))[0];
   const lastLab = [...DB.labs].sort((a, b) => new Date(b.date) - new Date(a.date))[0];
-  h += `<div class="card"><h2>Suivi</h2><div class="stats two">
+  h += trainHomeCard();
+  h += `<div class="card"><h2>Suivi médical</h2><div class="stats two">
     <div class="stat"><div class="label">Dernier ressenti</div><div class="value" style="font-size:15px">${lastFeel ? fDate(lastFeel.date) : '–'}</div></div>
     <div class="stat"><div class="label">Dernier bilan sanguin</div><div class="value" style="font-size:15px">${lastLab ? fDate(lastLab.date, { day: 'numeric', month: 'short', year: 'numeric' }) : '–'}</div></div>
   </div>
@@ -607,6 +700,7 @@ function applyTheme() {
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   $('meta[name="theme-color"]').content = dark ? '#0f1216' : '#f3f5f8';
+  applyPalette();
 }
 
 /* ============================================================
@@ -629,7 +723,11 @@ function openMenu() {
     <button data-act="aux-dose-pick"><span class="e">💊</span><b>Auxiliaire</b><small>Prise d'un médicament</small></button>
     <button data-act="gh"><span class="e">🧬</span><b>GH</b><small>Somatropine, en UI</small></button>
     <button data-act="feel"><span class="e">📝</span><b>Ressenti</b><small>Énergie, libido, poids, TA…</small></button>
-    <button data-act="lab"><span class="e">🩸</span><b>Bilan sanguin</b><small>Résultats d'analyse</small></button></div>`);
+    <button data-act="lab"><span class="e">🩸</span><b>Bilan sanguin</b><small>Résultats d'analyse</small></button>
+    <button data-act="weigh"><span class="e">⚖️</span><b>Pesée</b><small>Poids du matin</small></button>
+    <button data-act="checkin"><span class="e">📸</span><b>Bilan complet</b><small>Photos + ressentis</small></button>
+    <button data-act="measure"><span class="e">📏</span><b>Mensurations</b><small>Tours en cm</small></button>
+    <button data-act="menu-train"><span class="e">🏋️</span><b>Séance</b><small>Démarrer l'entraînement</small></button></div>`);
 }
 
 function suggestSite() {
@@ -892,8 +990,10 @@ function icsExport() {
   download('gearrun-injections.ics', ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GearRun//FR', 'CALSCALE:GREGORIAN', ...evs, 'END:VCALENDAR'].join('\r\n'), 'text/calendar');
   toast(`${evs.length} injections exportées (12 semaines)`);
 }
-function backup() {
-  download(`gearrun-sauvegarde-${toDateInput(new Date())}.json`, JSON.stringify({ app: 'gearrun', exported: new Date().toISOString(), data: DB }, null, 1), 'application/json');
+async function backup() {
+  toast('Préparation de la sauvegarde…');
+  const photos = await exportPhotos();
+  download(`gearrun-sauvegarde-${toDateInput(new Date())}.json`, JSON.stringify({ app: 'gearrun', exported: new Date().toISOString(), data: DB, photos }), 'application/json');
 }
 async function restoreBackup(e) {
   const file = e.target.files[0]; if (!file) return;
@@ -902,7 +1002,9 @@ async function restoreBackup(e) {
     const d = j.data || j;
     if (!d.protocol || !Array.isArray(d.injections)) throw new Error('format');
     if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde ?')) return;
-    DB = migrate(d); await save(); applyTheme(); toast('Sauvegarde restaurée'); render();
+    DB = migrate(d); await save();
+    for (const [id, dataUrl] of Object.entries(j.photos || {})) await putPhoto(id, dataUrl);
+    applyTheme(); toast('Sauvegarde restaurée'); render();
   } catch { toast('Fichier de sauvegarde invalide'); }
   e.target.value = '';
 }
@@ -975,17 +1077,17 @@ function pinSetStep() {
 async function setPin() {
   const pin = await showLock('new', 'Choisis un code à 6 chiffres');
   if (!pin) return;
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const salt = crypto.getRandomValues(new Uint8Array(16)), oldKey = CRYPTO?.key;
   CRYPTO = { key: await deriveKey(pin, salt), salt };
-  await save(); $('#btn-lock').hidden = false; toast('Code activé, données chiffrées'); render();
+  await save(); await rewrapPhotos(oldKey); $('#btn-lock').hidden = false; toast('Code activé, données chiffrées'); render();
 }
 async function removePin() {
   if (!confirm('Retirer le code ? Les données seront stockées sans chiffrement.')) return;
-  CRYPTO = null; await save(); $('#btn-lock').hidden = true; toast('Code retiré'); render();
+  const oldKey = CRYPTO.key; CRYPTO = null; await save(); await rewrapPhotos(oldKey); $('#btn-lock').hidden = true; toast('Code retiré'); render();
 }
 function lockNow() {
   if (!CRYPTO) return;
-  DB = null; CRYPTO = null; closeSheet(); $('#app').hidden = true; $('#view').innerHTML = '';
+  DB = null; CRYPTO = null; PHOTO_CACHE.clear(); closeSheet(); document.body.classList.remove('in-workout'); $('#app').hidden = true; $('#view').innerHTML = '';
   boot();
 }
 let hiddenAt = 0;
@@ -1016,7 +1118,7 @@ const ACTIONS = {
   wipe: async () => {
     if (!confirm('Effacer définitivement TOUTES les données de ce téléphone ?')) return;
     if (prompt('Tape EFFACER pour confirmer') !== 'EFFACER') return;
-    localStorage.removeItem(KEY); DB = freshDB(); CRYPTO = null; $('#btn-lock').hidden = true; await save(); go('home');
+    localStorage.removeItem(KEY); await idbOp('readwrite', s => s.clear()).catch(() => {}); PHOTO_CACHE.clear(); DB = freshDB(); CRYPTO = null; $('#btn-lock').hidden = true; await save(); go('home');
   },
 };
 const EDITS = {
@@ -1031,7 +1133,7 @@ document.addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed) { EDITS[ed.dataset.edit](ed.dataset.id); return; }
   const g = e.target.closest('[data-go]');
-  if (g) { e.preventDefault(); go(g.dataset.go); }
+  if (g) { e.preventDefault(); const [t, s] = g.dataset.go.split(':'); if (s) { if (t === 'trt') UI.trtSeg = s; else UI.trackSeg = s; } go(t); }
 });
 $$('#tabbar button').forEach(b => b.onclick = () => go(b.dataset.tab));
 $('#fab').onclick = openMenu;
@@ -1062,7 +1164,9 @@ async function boot() {
   applyTheme();
   $('#app').hidden = false;
   go(TAB);
+  cleanOrphanPhotos();
 }
-boot();
+// Démarrage une fois tous les scripts chargés (training.js complète app.js)
+document.addEventListener('DOMContentLoaded', boot);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
