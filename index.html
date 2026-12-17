@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1216">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Journal TRT">
+  <title>Journal TRT</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Écran de verrouillage (code PIN) -->
+  <div id="lock" class="lock" hidden>
+    <div class="lock-box">
+      <svg class="lock-logo" viewBox="0 0 512 512" aria-hidden="true"><use href="#logo"/></svg>
+      <h1>Journal TRT</h1>
+      <p class="muted" id="lock-msg">Entre ton code</p>
+      <div class="pin-dots" id="pin-dots"></div>
+      <div class="pin-pad" id="pin-pad"></div>
+    </div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <h1 id="page-title">Accueil</h1>
+      <button class="icon-btn" id="btn-lock" title="Verrouiller" aria-label="Verrouiller" hidden>
+        <svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+
+    <main id="view" class="view"></main>
+
+    <button class="fab" id="fab" aria-label="Ajouter une entrée">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+    </button>
+
+    <nav class="tabbar" id="tabbar">
+      <button data-tab="home" class="active"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Accueil</span></button>
+      <button data-tab="curve"><svg viewBox="0 0 24 24"><path d="M3 18c3 0 3-11 6-11s3 8 6 8 3-6 6-6"/></svg><span>Courbe</span></button>
+      <button data-tab="journal"><svg viewBox="0 0 24 24"><path d="M6 3h11a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h7M8 12h7M8 16h4"/></svg><span>Journal</span></button>
+      <button data-tab="aux"><svg viewBox="0 0 24 24"><path d="M10.5 3.5a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7-7zM7 7l7 7"/></svg><span>Auxiliaires</span></button>
+      <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Réglages</span></button>
+    </nav>
+  </div>
+
+  <!-- Feuille modale (formulaires) -->
+  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+  <section id="sheet" class="sheet" role="dialog" aria-modal="true" hidden>
+    <div class="sheet-handle"></div>
+    <div id="sheet-body"></div>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Rapport imprimable pour le médecin -->
+  <div id="print-report" class="print-report"></div>
+
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#12161c"/><path d="M64 340 C120 340 128 150 170 150 C220 150 210 300 256 300 C300 300 300 170 342 170 C392 170 392 300 448 300" fill="none" stroke="#338ced" stroke-width="30" stroke-linecap="round"/><circle cx="170" cy="150" r="22" fill="#f47230"/><circle cx="342" cy="170" r="22" fill="#f47230"/></symbol>
+  </svg>
+
+  <script src="app.js"></script>
+</body>
+</html>
