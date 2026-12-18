@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f1216">
+  <meta name="theme-color" content="#06060c">
   <meta name="robots" content="noindex, nofollow">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -13,13 +13,14 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/chakra-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div id="lock" class="lock" hidden>
     <div class="lock-box">
       <svg class="lock-logo" viewBox="0 0 512 512" aria-hidden="true"><use href="#logo"/></svg>
-      <h1>GearRun</h1>
+      <h1>GEARRUN<span>.OS</span></h1>
       <p class="muted" id="lock-msg">Entre ton code</p>
       <div class="pin-dots" id="pin-dots"></div>
       <div class="pin-pad" id="pin-pad"></div>
@@ -28,10 +29,11 @@
 
   <div id="app" class="app" hidden>
     <header class="topbar">
-      <h1 id="page-title">Accueil</h1>
+      <div class="tb-l"><div class="tb-sub" id="tb-sub">GEARRUN.OS</div><h1 id="page-title">Accueil</h1></div>
+      <div class="tb-r"><button class="icon-btn help-btn" id="btn-help" title="Aide" aria-label="Aide sur cet écran">?</button>
       <button class="icon-btn" id="btn-lock" title="Verrouiller" aria-label="Verrouiller" hidden>
         <svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-      </button>
+      </button></div>
     </header>
 
     <main id="view" class="view"></main>
@@ -59,10 +61,11 @@
   <div id="print-report" class="print-report"></div>
 
   <svg width="0" height="0" style="position:absolute">
-    <symbol id="logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#12161c"/><path d="M64 340 C120 340 128 150 170 150 C220 150 210 300 256 300 C300 300 300 170 342 170 C392 170 392 300 448 300" fill="none" stroke="#338ced" stroke-width="30" stroke-linecap="round"/><circle cx="170" cy="150" r="22" fill="#f47230"/><circle cx="342" cy="170" r="22" fill="#f47230"/></symbol>
+    <symbol id="logo" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#06060c"/><path d="M64 330 C120 330 128 150 170 150 C220 150 210 300 256 300 C300 300 300 170 342 170 C392 170 392 300 448 300" fill="none" stroke="#b26bff" stroke-width="28"/></symbol>
   </svg>
 
   <script src="app.js"></script>
   <script src="training.js"></script>
+  <script src="cyber.js"></script>
 </body>
 </html>

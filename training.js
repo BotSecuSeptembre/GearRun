@@ -211,17 +211,20 @@ function compressImage(file, max = 1000, q = 0.75) {
 }
 
 const PALETTES = {
-  violet: ['Violet', '#8b6cf6', '#6a4ce2', '#fff'],
-  bleu: ['Bleu', '#338ced', '#257de0', '#fff'],
-  emeraude: ['Émeraude', '#12b886', '#0b8a64', '#fff'],
-  ambre: ['Ambre', '#e0a100', '#b77a00', '#1a1300'],
-  corail: ['Corail', '#f06a5e', '#d64a3f', '#fff'],
+  // [nom, accent sombre, accent clair, texte sur accent, accent secondaire (reflets)]
+  violet: ['Violet', '#b26bff', '#6a3ad6', '#0a0614', '#00e5ff'],
+  bleu: ['Cyan', '#00d9ff', '#0077b8', '#02121a', '#ff2bd6'],
+  emeraude: ['Émeraude', '#21f0a4', '#06875a', '#021a10', '#b26bff'],
+  ambre: ['Ambre', '#ffd23f', '#a87700', '#1a1300', '#ff2bd6'],
+  corail: ['Corail', '#ff4f8b', '#c8235c', '#1a040b', '#00e5ff'],
 };
 function applyPalette() {
   const p = PALETTES[DB?.settings.palette] || PALETTES.violet;
   const dark = document.documentElement.dataset.theme !== 'light';
-  document.documentElement.style.setProperty('--accent', dark ? p[1] : p[2]);
-  document.documentElement.style.setProperty('--on-accent', p[3]);
+  const st = document.documentElement.style;
+  st.setProperty('--accent', dark ? p[1] : p[2]);
+  st.setProperty('--on-accent', dark ? p[3] : '#fff');
+  st.setProperty('--accent-2', p[4]);
 }
 
 Object.assign(UI, {
@@ -748,7 +751,7 @@ function bilanView() {
     const rev = [...w].reverse();
     h += `<div class="row between" style="margin:12px 4px 6px"><span class="small muted">${w.length} pesée(s)</span></div>` + (rev.length ? rev.map((x, i) => {
       const prev = rev[i + 1], d = prev ? x.kg - prev.kg : null;
-      return `<div class="card lrow" data-act="weigh" data-id="${x.id}"><span class="ico-sq">⚖️</span><div class="grow"><b>${relDay(dateOnly(x.date))}</b><div class="small"><span class="muted">${num(x.kg, 1)} kg</span> ${d != null ? `<b class="delta">${d > 0 ? '+' : ''}${num(d, 1)}</b>` : ''}</div></div><span class="muted">✎</span></div>`;
+      return `<div class="card lrow" data-act="weigh" data-id="${x.id}"><span class="ico-sq">⚖️</span><div class="grow"><b>${relDay(dateOnly(x.date))}</b><div class="small"><span class="muted">${num(x.kg, 1)} kg</span> ${d != null && Math.abs(d) >= 0.05 ? `<b class="delta">${d > 0 ? '+' : ''}${num(d, 1)}</b>` : ''}</div></div><span class="muted">✎</span></div>`;
     }).join('') : '<div class="card empty">Aucune pesée.</div>');
   }
   if (UI.bilanList === 'bilans') {

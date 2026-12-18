@@ -1,5 +1,5 @@
-const CACHE = 'gearrun-v3';
-const ASSETS = ['./', './index.html', './style.css', './app.js', './training.js', './manifest.webmanifest',
+const CACHE = 'gearrun-v4';
+const ASSETS = ['./', './index.html', './style.css', './app.js', './training.js', './cyber.js', './fonts/chakra-500.woff2', './fonts/chakra-700.woff2', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

@@ -663,7 +663,7 @@ function applyTheme() {
   const t = DB?.settings.theme || 'dark';
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('meta[name="theme-color"]').content = dark ? '#0f1216' : '#f3f5f8';
+  $('meta[name="theme-color"]').content = dark ? '#06060c' : '#eceef6';
   applyPalette();
 }
 
