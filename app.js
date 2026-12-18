@@ -1,11 +1,5 @@
-/* GearRun — journal de bord personnel du traitement par testostérone.
- * 100 % local : toutes les données restent sur l'appareil (localStorage),
- * chiffrées en AES-GCM si un code PIN est défini. Aucun serveur, aucun traçage. */
 'use strict';
 
-/* ============================================================
- * 1. Utilitaires
- * ============================================================ */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const DAY = 86400000, HOUR = 3600000, LN2 = Math.LN2;
@@ -17,7 +11,7 @@ const toDateInput = d => toInput(d).slice(0, 10);
 const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const startOfWeek = d => { const x = startOfDay(d); const wd = (x.getDay() + 6) % 7; return addDays(x, -wd); }; // lundi
+const startOfWeek = d => { const x = startOfDay(d); const wd = (x.getDay() + 6) % 7; return addDays(x, -wd); };
 const num = (v, dec = 1) => {
   if (v == null || !isFinite(v)) return '–';
   return Number(v).toLocaleString('fr-FR', { maximumFractionDigits: dec, minimumFractionDigits: 0 });
@@ -46,10 +40,7 @@ function download(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-/* ============================================================
- * 2. Références (valeurs indicatives, modifiables dans l'app)
- * ============================================================ */
-// half = demi-vie de libération de l'ester (jours) ; tfrac = part de testostérone pure dans l'ester.
+
 const PRESET_COMPOUNDS = [
   { id: 'enanthate', name: 'Énanthate de testostérone', conc: 250, comps: [{ label: 'Énanthate', share: 1, half: 4.5, tfrac: 0.72 }] },
   { id: 'cypionate', name: 'Cypionate de testostérone', conc: 200, comps: [{ label: 'Cypionate', share: 1, half: 8, tfrac: 0.70 }] },
@@ -64,7 +55,7 @@ const PRESET_COMPOUNDS = [
     ]
   },
 ];
-// half/abs en heures. abs = demi-vie d'absorption approximative (oral ≈ 1 h, injection SC ≈ 6 h).
+
 const PRESET_ANCILLARIES = [
   { name: 'GH (somatropine)', cat: 'Hormone de croissance', unit: 'UI', half: 3, abs: 2, dose: 2, quick: [2, 4], gh: true },
   { name: 'Anastrozole', cat: 'Inhibiteur de l\'aromatase', unit: 'mg', half: 46, abs: 1, dose: 0.5 },
@@ -97,12 +88,10 @@ const LAB_FIELDS = [
 const FEEL_FIELDS = [['energy', 'Énergie'], ['libido', 'Libido'], ['mood', 'Humeur'], ['sleep', 'Sommeil']];
 const SIDE_EFFECTS = ['Acné', 'Rétention d\'eau', 'Sensibilité mamelons', 'Irritabilité', 'Douleur au site', 'Maux de tête', 'Sueurs nocturnes', 'Fatigue', 'Chute de cheveux', 'Tension élevée'];
 
-/* ============================================================
- * 3. Stockage local (+ chiffrement optionnel par code PIN)
- * ============================================================ */
+
 const KEY = 'gearrun';
-let DB = null;        // données en clair (mémoire)
-let CRYPTO = null;    // { key, salt } si PIN actif
+let DB = null;       
+let CRYPTO = null;    
 
 function freshDB() {
   return {
@@ -157,20 +146,13 @@ function migrate(d) {
   return d;
 }
 
-/* ============================================================
- * 4. Modèle pharmacocinétique (estimation)
- *  Fonction de Bateman (1 compartiment, absorption d'ordre 1) :
- *  A(t) = D · ka/(ka−ke) · (e^(−ke·t) − e^(−ka·t))
- *  ke = ln2 / demi-vie de l'ester (phase terminale, « flip-flop » des dépôts huileux)
- *  ka = ln2 / demi-vie de diffusion (montée initiale, réglable)
- * ============================================================ */
 function bateman(t, D, ka, ke) {
   if (t <= 0 || !D) return 0;
   if (Math.abs(ka - ke) < 1e-9) return D * ka * t * Math.exp(-ke * t);
   return D * ka / (ka - ke) * (Math.exp(-ke * t) - Math.exp(-ka * t));
 }
 const getCompound = id => DB.compounds.find(c => c.id === id) || DB.compounds[0];
-// mg de testostérone active estimés (temps en ms)
+
 function testoAt(t, doses) {
   const ka = LN2 / Math.max(0.05, DB.settings.absHalfDays);
   let sum = 0;
@@ -190,9 +172,6 @@ function auxAt(t, aux, doses) {
 }
 const maxHalfDays = c => Math.max(...c.comps.map(p => p.half));
 
-/* ============================================================
- * 5. Protocole / planning
- * ============================================================ */
 const P = () => DB.protocol;
 function injPerWeek(p = P()) { return p.mode === 'weekdays' ? p.days.length : 7 / Math.max(0.25, +p.every || 7); }
 function dosePerInj(p = P()) { const n = injPerWeek(p); return p.weeklyDose && n ? p.weeklyDose / n : 0; }
@@ -221,12 +200,12 @@ function nextPlanned() {
   return plannedBetween(new Date(now - DAY), new Date(now + 60 * DAY))
     .find(p => p.t > now - 12 * HOUR && !logged.some(l => sameDay(l.t, p.t)));
 }
-// Simule le protocole jusqu'à l'équilibre : pic, creux, moyenne, fluctuation.
+
 function steadyState(p = P()) {
   if (!protocolReady()) return null;
   const c = getCompound(p.compoundId);
   const span = Math.min(400, Math.max(42, maxHalfDays(c) * 7 + 14));
-  const start = new Date(2000, 0, 3); // un lundi fixe
+  const start = new Date(2000, 0, 3); 
   const fake = { ...p, start: '2000-01-03' };
   const doses = plannedBetween(start, new Date(start.getTime() + span * DAY), fake);
   const from = start.getTime() + (span - 14) * DAY, to = start.getTime() + span * DAY;
@@ -237,15 +216,13 @@ function steadyState(p = P()) {
   return { min: mn, max: mx, avg, fluct: avg ? (mx - mn) / avg : 0, toSteady: half * 4.3, half };
 }
 
-/* ============================================================
- * 6. Graphique SVG (ligne + aire, réticule tactile, sans dépendance)
- * ============================================================ */
+
 function niceStep(v) {
   if (!(v > 0)) return 1;
   const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
 }
-// Axe Y : 0 → max (par défaut) ou bornes ajustées aux données (opts.auto)
+
 function yScale(values, auto) {
   const vals = values.filter(v => isFinite(v));
   const mx = Math.max(...vals, 0);
@@ -262,7 +239,7 @@ function yScale(values, auto) {
   return { lo: 0, hi: Math.max(step, Math.ceil(mx * 1.08 / step) * step), step };
 }
 const tickDec = step => step < 1 ? (step * 10 % 1 ? 2 : 1) : step % 1 ? 1 : 0;
-// Graduations temporelles lisibles (jours, semaines ou mois selon l'étendue)
+
 function timeTicks(xMin, xMax, maxTicks) {
   const spanD = (xMax - xMin) / DAY, out = [];
   const dayOpts = [1, 2, 7, 14];
@@ -286,8 +263,6 @@ function positionTip(tip, svgEl, xPx, W) {
   tip.style.top = '-6px';
 }
 
-/** Courbe(s). opts: { series:[{name,color,fill?,pts:[[t,v]],dash?,dots?}], xMin, xMax, unit, height,
- *  markers:[{t,color}], now, auto (axe Y ajusté), fmtTip(t) } */
 function drawChart(host, opts) {
   const W = Math.max(280, host.clientWidth || 340), H = opts.height || 220;
   const L = 42, R = 12, T = 20, B = 26;
@@ -351,7 +326,6 @@ function drawChart(host, opts) {
   hit.addEventListener('pointerleave', hide);
 }
 
-/** Barres (empilées si plusieurs clés). opts: { buckets:[{label,tip}], keys:[{name,color}], data:[[v,…]], unit, height, dec } */
 function drawBars(host, opts) {
   const W = Math.max(280, host.clientWidth || 340), H = opts.height || 220;
   const L = 42, R = 12, T = 20, B = 26;
@@ -402,9 +376,6 @@ function sample(from, to, fn, n = 400) {
   return out;
 }
 
-/* ============================================================
- * 7. Navigation & vues
- * ============================================================ */
 let TAB = 'home';
 const UI = { curveRange: 30, curveMode: 'journal', journalFilter: 'all', trtSeg: 'curve' };
 const TITLES = { home: 'Accueil', train: 'Séance', trt: 'Traitement', track: 'Suivi', settings: 'Profil' };
@@ -426,7 +397,6 @@ function render() {
 const VIEWS = {};
 const AFTER = {};
 
-/* ---------- Traitement : Courbe · Auxiliaires · Journal ---------- */
 VIEWS.trt = () => {
   const segs = [['curve', 'Courbe'], ['aux', 'Auxiliaires'], ['journal', 'Journal']];
   return `<div class="seg" id="trt-seg" style="margin-bottom:4px">${segs.map(([k, l]) => `<button data-s="${k}" class="${UI.trtSeg === k ? 'on' : ''}">${l}</button>`).join('')}</div>` + VIEWS[UI.trtSeg]();
@@ -436,7 +406,6 @@ AFTER.trt = v => {
   (AFTER[UI.trtSeg] || (() => {}))(v);
 };
 
-/* ---------- Accueil ---------- */
 VIEWS.home = () => {
   const p = P(), c = getCompound(p.compoundId), now = Date.now();
   const doses = loggedInj();
@@ -530,7 +499,6 @@ function weekStrip() {
   return h + '</div>';
 }
 
-/* ---------- Courbe ---------- */
 function curveChart(host, from, to, height, mode = 'journal') {
   const now = Date.now();
   let series, markers = [];
@@ -592,7 +560,6 @@ function compareTable() {
     <p class="small muted" style="margin:8px 0 0">Même dose hebdo (${num(p.weeklyDose)} mg), même produit. À discuter avec ton médecin avant tout changement.</p>`;
 }
 
-/* ---------- Journal ---------- */
 function journalEntries() {
   const e = [];
   for (const i of DB.injections) { const c = getCompound(i.compoundId); e.push({ type: 'inj', date: i.date, id: i.id, ico: '💉', title: `${num(i.dose, 1)} mg · ${c.name.split(' (')[0]}`, sub: [i.site, i.volume ? num(i.volume, 2) + ' mL' : '', i.notes].filter(Boolean).join(' · ') }); }
@@ -623,7 +590,6 @@ AFTER.journal = v => {
   $$('#jf .chip', v).forEach(b => b.onclick = () => { UI.journalFilter = b.dataset.f; render(); });
 };
 
-/* ---------- Auxiliaires ---------- */
 const auxDosesOf = id => DB.auxDoses.filter(d => d.auxId === id).map(d => ({ t: new Date(d.date).getTime(), dose: +d.dose })).sort((a, b) => a.t - b.t);
 const AUX_COLORS = ['var(--series-3)', 'var(--series-7)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)', 'var(--series-8)', 'var(--series-2)', 'var(--series-1)'];
 const auxColor = a => AUX_COLORS[Math.max(0, DB.ancillaries.indexOf(a)) % AUX_COLORS.length];
@@ -663,8 +629,6 @@ AFTER.aux = v => {
     drawChart(host, { series: [{ name: a.name, color: auxColor(a), pts: sample(from, to, t => auxAt(t, a, ds), 300) }], xMin: from, xMax: to, now, unit: a.unit, height: 130, markers: ds.map(d => ({ t: d.t, color: auxColor(a) })), aria: `Quantité estimée de ${a.name}` });
   });
 };
-
-/* ---------- Réglages ---------- */
 VIEWS.settings = () => {
   const s = DB.settings, enc = !!CRYPTO;
   return `
@@ -703,9 +667,6 @@ function applyTheme() {
   applyPalette();
 }
 
-/* ============================================================
- * 8. Feuilles / formulaires
- * ============================================================ */
 function openSheet(html, after) {
   $('#sheet-body').innerHTML = html;
   $('#sheet').hidden = false; $('#sheet-backdrop').hidden = false;
@@ -966,9 +927,6 @@ function dayDetail(ts) {
     <button class="btn primary block" style="margin-top:12px" data-act="inj">+ Autre injection</button>`);
 }
 
-/* ============================================================
- * 9. Export, sauvegarde, rapport
- * ============================================================ */
 function csvExport() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Date', 'Type', 'Élément', 'Dose', 'Unité', 'Détails', 'Notes']];
@@ -1024,15 +982,12 @@ function printReport(days = 90) {
     <h2>Ressentis & mesures</h2><table><tr><th>Date</th>${FEEL_FIELDS.map(([, l]) => `<th>${l}</th>`).join('')}<th>Poids</th><th>TA</th><th>Effets / notes</th></tr>${sorted(DB.feelings).map(f => tr([fDate(f.date), ...FEEL_FIELDS.map(([k]) => f[k] ? f[k] + '/5' : ''), f.weight ? num(f.weight, 1) : '', f.sys ? `${f.sys}/${f.dia || ''}` : '', [(f.effects || []).join(', '), f.notes].filter(Boolean).join(' — ')])).join('') || tr(['—'])}</table>
     <p style="font-size:9pt;color:#555;margin-top:16px">Courbes = estimations mathématiques (modèle de Bateman) à partir des demi-vies d'ester ; elles ne remplacent pas les dosages sanguins.</p>`;
   const ch = $('#p-chart');
-  host.style.display = 'block'; // le temps de mesurer
+  host.style.display = 'block';
   curveChart(ch, from, Date.now() + 7 * DAY, 220);
   host.style.display = '';
   setTimeout(() => window.print(), 50);
 }
 
-/* ============================================================
- * 10. Verrouillage par code PIN
- * ============================================================ */
 const lock = { buf: '', mode: 'unlock', first: '', resolve: null };
 function buildPad() {
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'cancel', '0', 'del'];
@@ -1096,9 +1051,6 @@ document.addEventListener('visibilitychange', () => {
   else if (CRYPTO && DB && Date.now() - hiddenAt >= DB.settings.autoLockMin * 60000) lockNow();
 });
 
-/* ============================================================
- * 11. Actions & démarrage
- * ============================================================ */
 const ACTIONS = {
   menu: openMenu, protocol: protocolForm,
   inj: () => injForm(), 'inj-now': el => injForm(null, +el.dataset.t),
@@ -1143,7 +1095,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 let rT; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => DB && !$('#app').hidden && render(), 150); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
-// Glisser vers le bas pour fermer la feuille
 (() => {
   const sh = $('#sheet'); let y0 = null, dy = 0;
   sh.addEventListener('touchstart', e => { if (sh.scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
