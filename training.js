@@ -1,10 +1,5 @@
-/* GearRun — module Entraînement (séances, progrès, historique) & Bilan corporel (pesées, photos, mensurations).
- * Chargé après app.js : réutilise DB, save(), drawChart(), drawBars(), openSheet()… */
 'use strict';
 
-/* ============================================================
- * T1. Référentiel muscles & exercices
- * ============================================================ */
 const MUSCLES = [
   ['Pectoraux', 'Pectoraux', ['Haut des pecs', 'Milieu des pecs', 'Bas des pecs']],
   ['Dos', 'Dos', ['Grand dorsal (Largeur)', 'Épaisseur (milieu du dos)', 'Trapèzes supérieurs', 'Lombaires']],
@@ -23,11 +18,11 @@ const REGION_OF = Object.fromEntries(MUSCLES.map(m => [m[0], m[1]]));
 const REGIONS = ['Épaules', 'Pectoraux', 'Dos', 'Bras', 'Jambes', 'Abdos'];
 const REGION_COLORS = REGIONS.map((_, i) => `var(--series-${i + 1})`);
 const ALL_SUBS = MUSCLES.flatMap(m => m[2].map(s => ({ s, g: m[0] })));
-const subColor = s => `var(--series-${(ALL_SUBS.findIndex(x => x.s === s) % 8) + 1})`; // la couleur suit le sous-muscle
+const subColor = s => `var(--series-${(ALL_SUBS.findIndex(x => x.s === s) % 8) + 1})`; 
 
 const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const EX_LIB = [
-  // Pectoraux
+  
   ['Développé couché haltères', 'Pectoraux', 'Milieu des pecs'],
   ['Développé incliné barre', 'Pectoraux', 'Haut des pecs'], ['Développé incliné haltères', 'Pectoraux', 'Haut des pecs'],
   ['Développé décliné', 'Pectoraux', 'Bas des pecs'], ['Développé couché ba...', 'Pectoraux', 'Milieu des pecs'],
@@ -36,7 +31,7 @@ const EX_LIB = [
   ['Écarté assis machine', 'Pectoraux', 'Milieu des pecs'], ['Écarté poulie vis-à-vis', 'Pectoraux', 'Milieu des pecs'],
   ['Écarté poulie basse vers haut', 'Pectoraux', 'Haut des pecs'], ['Dips (buste penché)', 'Pectoraux', 'Bas des pecs'],
   ['Pompes', 'Pectoraux', 'Milieu des pecs'], ['Pull-over haltère', 'Pectoraux', 'Milieu des pecs'],
-  // Dos
+
   ['Tractions pronation', 'Dos', 'Grand dorsal (Largeur)'], ['Tractions supination', 'Dos', 'Grand dorsal (Largeur)'],
   ['Tirage Poitrine (Poulie)', 'Dos', 'Grand dorsal (Largeur)'], ['Tirage poitrine prise serrée', 'Dos', 'Grand dorsal (Largeur)'],
   ['Tirage Poitrine Un Bras', 'Dos', 'Grand dorsal (Largeur)'], ['Pull-over poulie bras tendus', 'Dos', 'Grand dorsal (Largeur)'],
@@ -45,28 +40,28 @@ const EX_LIB = [
   ['Rowing T-bar', 'Dos', 'Épaisseur (milieu du dos)'], ['Kelso Shrugs Machine', 'Dos', 'Épaisseur (milieu du dos)'],
   ['Shrugs haltères', 'Dos', 'Trapèzes supérieurs'], ['Shrugs barre', 'Dos', 'Trapèzes supérieurs'],
   ['Soulevé de terre', 'Dos', 'Lombaires'], ['Extensions lombaires', 'Dos', 'Lombaires'], ['Good morning', 'Dos', 'Lombaires'],
-  // Épaules
+
   ['Développé militaire barre', 'Épaules', 'Faisceau antérieur'], ['Développé épaules haltères', 'Épaules', 'Faisceau antérieur'],
   ['Shoulder Press Machine', 'Épaules', 'Faisceau antérieur'], ['Shoulder Press Circulaire', 'Épaules', 'Faisceau antérieur'],
   ['Élévations frontales', 'Épaules', 'Faisceau antérieur'], ['Élévations latérales haltères', 'Épaules', 'Faisceau latéral'],
   ['Élévations Latérales Machine', 'Épaules', 'Faisceau latéral'], ['Élévations latérales poulie', 'Épaules', 'Faisceau latéral'],
   ['Rowing menton', 'Épaules', 'Faisceau latéral'], ['Oiseau haltères', 'Épaules', 'Arrière d\'épaule'],
   ['Reverse Pec Deck', 'Épaules', 'Arrière d\'épaule'], ['Face pull', 'Épaules', 'Arrière d\'épaule'],
-  // Biceps
+
   ['Curl barre', 'Biceps', 'Courte portion (biceps)'], ['Curl barre EZ', 'Biceps', 'Courte portion (biceps)'],
   ['Curl haltères', 'Biceps', 'Courte portion (biceps)'], ['Curl incliné haltères', 'Biceps', 'Longue portion (biceps)'],
   ['Curl pupitre machine', 'Biceps', 'Courte portion (biceps)'], ['Curl pupitre barre EZ', 'Biceps', 'Courte portion (biceps)'],
   ['Curl longue portion à la poulie', 'Biceps', 'Longue portion (biceps)'], ['Curl poulie basse', 'Biceps', 'Courte portion (biceps)'],
   ['Curl concentré', 'Biceps', 'Courte portion (biceps)'], ['Curl marteau', 'Biceps', 'Brachial'], ['Curl inversé', 'Biceps', 'Brachial'],
-  // Triceps
+
   ['Extension triceps poulie (barre)', 'Triceps', 'Vastes du triceps'], ['Extension triceps corde', 'Triceps', 'Vastes du triceps'],
   ['Extension triceps unilatérale poulie', 'Triceps', 'Vastes du triceps'], ['Extension triceps au-dessus de la tête', 'Triceps', 'Longue portion (triceps)'],
   ['Barre au front', 'Triceps', 'Longue portion (triceps)'], ['Extension nuque haltère', 'Triceps', 'Longue portion (triceps)'],
   ['Dips (triceps)', 'Triceps', 'Vastes du triceps'], ['Dips machine', 'Triceps', 'Vastes du triceps'],
   ['Développé couché prise serrée', 'Triceps', 'Vastes du triceps'], ['Kickback triceps', 'Triceps', 'Vastes du triceps'],
-  // Avant-bras
+
   ['Curl poignets', 'Avant-bras', 'Avant-bras'], ['Marche du fermier', 'Avant-bras', 'Avant-bras'],
-  // Jambes
+
   ['Squat barre', 'Quadriceps', 'Quadriceps'], ['Front squat', 'Quadriceps', 'Quadriceps'], ['Hack squat', 'Quadriceps', 'Quadriceps'],
   ['Presse à cuisses', 'Quadriceps', 'Quadriceps'], ['Leg extension', 'Quadriceps', 'Quadriceps'], ['Fentes', 'Quadriceps', 'Quadriceps'],
   ['Squat bulgare', 'Quadriceps', 'Quadriceps'], ['Goblet squat', 'Quadriceps', 'Quadriceps'], ['Pendulum squat', 'Quadriceps', 'Quadriceps'],
@@ -76,7 +71,7 @@ const EX_LIB = [
   ['Kickback fessier poulie', 'Ischios / Fessiers', 'Grand fessier'], ['Abduction machine', 'Ischios / Fessiers', 'Moyen fessier'],
   ['Adduction machine', 'Adducteurs', 'Adducteurs'],
   ['Mollets debout machine', 'Mollets', 'Mollets'], ['Mollets assis', 'Mollets', 'Mollets'], ['Mollets à la presse', 'Mollets', 'Mollets'],
-  // Abdominaux
+
   ['Crunch', 'Abdominaux', 'Grand droit'], ['Crunch Machine', 'Abdominaux', 'Grand droit'], ['Crunch poulie', 'Abdominaux', 'Grand droit'],
   ['Relevé de jambes suspendu', 'Abdominaux', 'Grand droit'], ['Gainage (planche)', 'Abdominaux', 'Grand droit'],
   ['Roue abdominale', 'Abdominaux', 'Grand droit'], ['Rotation buste poulie', 'Abdominaux', 'Obliques'], ['Gainage latéral', 'Abdominaux', 'Obliques'],
@@ -85,10 +80,8 @@ const EX_LIB = [
 const allEx = () => [...EX_LIB, ...(DB.customEx || [])];
 const exById = id => allEx().find(e => e.id === id) || { id, name: 'Exercice supprimé', g: 'Abdominaux', s: 'Grand droit' };
 
-/* ============================================================
- * T2. Calculs
- * ============================================================ */
-const e1rm = s => s.r > 0 ? (s.r === 1 ? s.w : s.w * (1 + s.r / 30)) : 0; // formule d'Epley
+
+const e1rm = s => s.r > 0 ? (s.r === 1 ? s.w : s.w * (1 + s.r / 30)) : 0; 
 const fClock = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`; };
 const fMin = min => min >= 60 ? `${Math.floor(min / 60)}h${pad(Math.round(min % 60))}` : `${Math.round(min)} min`;
 const fTon = kg => kg >= 1000 ? `${num(kg / 1000, 1)} t` : `${num(kg, 0)} kg`;
@@ -120,7 +113,7 @@ function exHistory(exId) {
     return [{ t: w.start, w, maxW: Math.max(...e.sets.map(s => s.w || 0)), e1rm: e1rm(best), vol: e.sets.reduce((s, x) => s + x.w * x.r, 0), best }];
   });
 }
-// Records battus par une séance (charge max ou 1RM estimé supérieurs à tout l'historique antérieur)
+
 function workoutPRs(w) {
   const prs = [];
   for (const e of w.ex) {
@@ -155,9 +148,6 @@ function makeBuckets(range, unit) {
 }
 const daysWithWorkout = () => new Set(DB.workouts.map(w => toDateInput(new Date(w.start))));
 
-/* ============================================================
- * T3. Photos (IndexedDB, chiffrées si code PIN)
- * ============================================================ */
 const PHOTO_CACHE = new Map();
 function idb() {
   return idb._p ||= new Promise((res, rej) => {
@@ -184,7 +174,7 @@ async function getPhoto(id) {
   return d;
 }
 async function delPhoto(id) { if (!id) return; PHOTO_CACHE.delete(id); await idbOp('readwrite', s => s.delete(id)).catch(() => {}); }
-// Rechiffre toutes les photos après changement/retrait du code
+
 async function rewrapPhotos(oldKey) {
   const ids = await idbOp('readonly', s => s.getAllKeys()).catch(() => []);
   for (const id of ids) {
@@ -220,9 +210,6 @@ function compressImage(file, max = 1000, q = 0.75) {
   });
 }
 
-/* ============================================================
- * T4. Apparence : palettes d'accent
- * ============================================================ */
 const PALETTES = {
   violet: ['Violet', '#8b6cf6', '#6a4ce2', '#fff'],
   bleu: ['Bleu', '#338ced', '#257de0', '#fff'],
@@ -237,9 +224,6 @@ function applyPalette() {
   document.documentElement.style.setProperty('--on-accent', p[3]);
 }
 
-/* ============================================================
- * T5. Onglet Séance : programmes + séance en cours
- * ============================================================ */
 Object.assign(UI, {
   workoutOpen: false, openProg: new Set(), volOpen: true,
   trackSeg: 'progress', trackPage: null, range: '3M', bucket: 'week', exSel: null, exMetric: 'max',
@@ -273,7 +257,6 @@ VIEWS.train = () => {
     }
     h += `<button class="add-row" data-act="prog-new">＋ Nouvelle séance</button></div>`;
   }
-  // Volume de la semaine
   const ws = startOfWeek(new Date());
   const vol = Object.entries(setsByGroup(+ws, +addDays(ws, 7))).sort((a, b) => b[1] - a[1]);
   const mx = Math.max(1, ...vol.map(v => v[1]));
@@ -422,7 +405,6 @@ function exMenu(ei) {
   });
 }
 
-/* ---------- Sélecteur d'exercice & bibliothèque ---------- */
 function openExPicker(onPick, onBack, manage = false) {
   let q = '', grp = 'all';
   openSheet(`<div class="row between"><h2>${manage ? 'Bibliothèque' : 'Choisir un exercice'}</h2>${onBack ? '<button class="btn sm" data-back>Retour</button>' : ''}</div>
@@ -474,7 +456,6 @@ function customExForm(existing, onBack, onCreated) {
   });
 }
 
-/* ---------- Éditeur de programme ---------- */
 let EDIT_PROG = null;
 function progEditor(prog) {
   if (prog !== undefined) EDIT_PROG = prog ? structuredClone(prog) : { id: uid(), name: '', items: [], isNew: true };
@@ -522,9 +503,6 @@ function loadSamplePrograms() {
   save(); render(); toast('4 séances d\'exemple ajoutées — modifie-les à ton goût');
 }
 
-/* ============================================================
- * T6. Onglet Suivi : Progrès · Bilan · Historique
- * ============================================================ */
 VIEWS.track = () => {
   const segs = [['progress', 'Progrès'], ['bilan', 'Bilan'], ['history', 'Historique']];
   let h = `<div class="seg" id="track-seg" style="margin-bottom:6px">${segs.map(([k, l]) => `<button data-s="${k}" class="${UI.trackSeg === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
@@ -613,7 +591,6 @@ PAGES.regularity = {
     const perDay = {};
     for (const w of DB.workouts) if (w.start >= yearAgo) { const k = toDateInput(new Date(w.start)); perDay[k] = (perDay[k] || 0) + wStats(w).sets; }
     const days12 = Object.keys(perDay).length;
-    // série de semaines consécutives avec au moins une séance
     let streak = 0, wk = startOfWeek(new Date());
     const hasWeek = d => DB.workouts.some(w => w.start >= +d && w.start < +addDays(d, 7));
     if (!hasWeek(wk)) wk = addDays(wk, -7);
@@ -621,7 +598,6 @@ PAGES.regularity = {
     const first = workoutsSorted()[0]?.start;
     const weeks = first ? Math.max(1, (now - Math.max(first, yearAgo)) / (7 * DAY)) : 1;
     const avg = DB.workouts.filter(w => w.start >= yearAgo).length / weeks;
-    // grille : colonnes = semaines (lundi→dimanche)
     const start = addDays(startOfWeek(new Date(yearAgo)), 0);
     let cols = '', months = '', lastM = -1;
     for (let c = 0, d = start; d <= new Date(); c++) {
@@ -723,7 +699,6 @@ PAGES.hours = {
   },
 };
 
-/* ---------- Historique ---------- */
 function historyView() {
   const ws = workoutsSorted().reverse();
   if (!ws.length) return `<div class="card empty">Aucune séance terminée pour l'instant.<br><button class="btn primary" data-act="tab-train">Aller aux séances</button></div>`;
@@ -740,7 +715,6 @@ function historyView() {
   }).join('');
 }
 
-/* ---------- Bilan personnel ---------- */
 const MEASURES = [['cou', 'Cou'], ['epaules', 'Tour d\'épaules'], ['poitrine', 'Poitrine'], ['brasG', 'Bras G'], ['brasD', 'Bras D'], ['avbras', 'Avant-bras'], ['taille', 'Taille'], ['hanches', 'Hanches'], ['cuisseG', 'Cuisse G'], ['cuisseD', 'Cuisse D'], ['mollet', 'Mollet']];
 const MOODS = [['top', 'Au top 🔥'], ['bien', 'Bien 🙂'], ['moyen', 'Moyen 😐'], ['bof', 'Bof 😕']];
 const CHECK_SCALES = [['energy', 'Énergie'], ['sleep', 'Qualité du sommeil'], ['recovery', 'Récupération / Forme'], ['stress', 'Niveau de stress']];
@@ -900,7 +874,6 @@ function checkinForm(id) {
     }));
     root.querySelector('[data-save]').onclick = async () => {
       c.kg = numVal(root, 'kg'); c.notes = val(root, 'notes'); c.date = val(root, 'date') || c.date;
-      // anciennes photos remplacées
       if (ex) for (const k in ex.photos || {}) if (ex.photos[k] !== c.photos[k]) delPhoto(ex.photos[k]);
       upsert('checkins', c);
       if (c.kg > 20 && !DB.weighins.some(w => w.date === c.date.slice(0, 10))) upsert('weighins', { id: uid(), date: c.date.slice(0, 10), kg: c.kg });
@@ -951,9 +924,6 @@ function compareSheet() {
   draw();
 }
 
-/* ============================================================
- * T7. Accueil (carte entraînement) & Profil
- * ============================================================ */
 function trainHomeCard() {
   const ws = +startOfWeek(new Date()), wk = DB.workouts.filter(w => w.start >= ws).length;
   const lastW = weighSorted().at(-1);
@@ -981,7 +951,6 @@ function profileTop() {
   <div class="card"><h2>Bibliothèques</h2><ul class="list"><li class="item" data-act="library"><span class="ico">🏋️</span><div class="grow"><div class="title">Exercices</div><div class="sub">Bibliothèque d'exercices (${allEx().length})</div></div><span class="right">›</span></li></ul></div>`;
 }
 
-/* ---------- Enrobage des vues existantes ---------- */
 const _baseSettings = VIEWS.settings, _baseSettingsAfter = AFTER.settings;
 VIEWS.settings = () => profileTop() + _baseSettings().replace(/<div class="card"><h2>Apparence<\/h2>[\s\S]*?<\/div><\/div>/, '');
 AFTER.settings = v => {
@@ -991,7 +960,7 @@ AFTER.settings = v => {
   $('#goal-w', v).onchange = e => { const x = parseFloat(e.target.value.replace(',', '.')); DB.goals.weight = x > 20 ? x : null; save(); toast('Objectif enregistré'); };
 };
 
-/* ---------- Actions ---------- */
+
 Object.assign(ACTIONS, {
   'tab-train': () => { closeSheet(); go('train'); },
   'sheet-close': closeSheet,
